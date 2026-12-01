@@ -6,10 +6,13 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -21,15 +24,31 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-// glibc 2.39's <sys/pidfd.h> has no extern "C" guard of its own
-extern "C" {
-#include <sys/pidfd.h>
-}
+// pidfds are used through the system calls themselves, which Linux has from
+// 5.4 (waitid on a pidfd), rather than through glibc's wrappers, which only
+// recent versions have. The numbers are the same on every architecture.
+#ifndef SYS_pidfd_send_signal
+#define SYS_pidfd_send_signal 424
+#endif
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open 434
+#endif
+#ifndef MFD_NOEXEC_SEAL
+#define MFD_NOEXEC_SEAL 0x0008U
+#endif
 
 extern char **environ;
 
 namespace anari_guard {
 namespace platform {
+
+// waitid()'s idtype for a pidfd, which older headers do not name
+static const idtype_t ID_PIDFD = idtype_t(3);
+
+static int pidfdOpen(pid_t pid)
+{
+  return int(syscall(SYS_pidfd_open, pid, 0));
+}
 
 bool makeChannelPair(int &adapterEnd, int &hostEnd)
 {
@@ -333,7 +352,6 @@ bool spawnHost(const std::string &executable,
   posix_spawn_file_actions_init(&actions);
   posix_spawn_file_actions_adddup2(&actions, callSrc, HOST_CALL_FD);
   posix_spawn_file_actions_adddup2(&actions, eventSrc, HOST_EVENT_FD);
-  posix_spawn_file_actions_addclosefrom_np(&actions, HOST_EVENT_FD + 1);
 
   // The host starts with no blocked signals and default dispositions,
   // whatever the application has set up.
@@ -354,9 +372,9 @@ bool spawnHost(const std::string &executable,
       const_cast<char *>(eventArg.c_str()),
       nullptr};
 
-  int pidfd = -1;
+  pid_t pid = -1;
   int rc =
-      pidfd_spawn(&pidfd, executable.c_str(), &actions, &attr, argv, environ);
+      posix_spawn(&pid, executable.c_str(), &actions, &attr, argv, environ);
 
   posix_spawn_file_actions_destroy(&actions);
   posix_spawnattr_destroy(&attr);
@@ -368,15 +386,30 @@ bool spawnHost(const std::string &executable,
     return false;
   }
 
+  // The host is our child and nothing has waited for it, so 'pid' still
+  // names it, even if it has already ended: unless the application reaps
+  // children it did not start, which reapHost() copes with as well.
+  const int pidfd = pidfdOpen(pid);
+  if (pidfd < 0) {
+    const int failure = errno;
+    kill(pid, SIGKILL);
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+    }
+    error = failure == ENOSYS
+        ? std::string("the guard device needs Linux 5.4 or later")
+        : std::string("pidfd_open: ") + std::strerror(failure);
+    return false;
+  }
+
   out.watch = pidfd;
-  out.pid = pidfd_getpid(pidfd);
+  out.pid = pid;
   return true;
 }
 
 void killHost(const HostProcess &host)
 {
   if (host.watch >= 0)
-    pidfd_send_signal(host.watch, SIGKILL, nullptr, 0);
+    syscall(SYS_pidfd_send_signal, host.watch, SIGKILL, nullptr, 0);
 }
 
 bool hostEnded(const HostProcess &host, int milliseconds)
@@ -425,7 +458,7 @@ HostEnd reapHost(const HostProcess &host)
     return end;
   siginfo_t info;
   std::memset(&info, 0, sizeof(info));
-  while (waitid(P_PIDFD, id_t(host.watch), &info, WEXITED) != 0) {
+  while (waitid(ID_PIDFD, id_t(host.watch), &info, WEXITED) != 0) {
     if (errno != EINTR)
       return end; // ECHILD: the application reaped it first
   }
@@ -479,6 +512,24 @@ std::string moduleDirectory()
 bool isExecutableFile(const std::string &path)
 {
   return access(path.c_str(), X_OK) == 0;
+}
+
+void closeInheritedDescriptors(int keep1, int keep2)
+{
+  std::vector<int> open;
+  if (DIR *dir = opendir("/proc/self/fd")) {
+    const int own = dirfd(dir);
+    while (dirent *entry = readdir(dir)) {
+      char *end = nullptr;
+      const long fd = std::strtol(entry->d_name, &end, 10);
+      if (*end == '\0' && end != entry->d_name && fd > 2 && fd != own
+          && fd != keep1 && fd != keep2)
+        open.push_back(int(fd));
+    }
+    closedir(dir);
+  }
+  for (int fd : open)
+    close(fd);
 }
 
 } // namespace platform

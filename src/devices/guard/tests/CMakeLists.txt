@@ -88,6 +88,9 @@ guard_test(guard_unchanged_elements_low_ceiling
 
 guard_test(guard_creation_messages SOURCES creation_messages.cpp LABELS unit)
 
+# The host closes what the application left open across the exec
+guard_test(guard_host_descriptors SOURCES host_descriptors.cpp LABELS unit)
+
 guard_test(guard_release_in_callback SOURCES release_in_callback.cpp LABELS unit)
 
 guard_test(guard_wire SOURCES wire.cpp LABELS unit)

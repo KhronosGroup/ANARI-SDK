@@ -37,16 +37,6 @@ if (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 set(GUARD_PLATFORM_DIR common/platform/linux)
 
-# The adapter starts the host with pidfd_spawn(), which glibc has from 2.39.
-include(CheckSymbolExists)
-set(CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
-check_symbol_exists(pidfd_spawn "spawn.h" GUARD_HAVE_PIDFD_SPAWN)
-unset(CMAKE_REQUIRED_DEFINITIONS)
-if (NOT GUARD_HAVE_PIDFD_SPAWN)
-  message(FATAL_ERROR
-    "The guard device needs pidfd_spawn(), which glibc has from 2.39.")
-endif()
-
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
