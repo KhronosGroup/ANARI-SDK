@@ -4,7 +4,8 @@
 // The adapter's traffic counters, read as properties of the device, and the
 // tuning variables. With no argument: the counters, at the default array
 // ceiling. 'threshold', 'budget' and 'probe' each set one variable and show
-// that the guard device goes by it.
+// that the guard device goes by it; 'early' shows a completion found soon
+// after a callback that comes before the frame is ready.
 
 #include "Recording.h"
 #include "TestSupport.h"
@@ -332,6 +333,36 @@ static void probePeriod()
   unlink(log.c_str());
 }
 
+// A wrapped device that calls back 2 ms before its frame is ready: the host
+// keeps asking after the callback, rather than waiting for the next probe
+// period (700 ms here) to find out.
+static void earlyCallback()
+{
+  setenv("ANARI_GUARD_PROBE_PERIOD_US", "700000", 1);
+  const std::string log = useRecordingDevice("early");
+  ANARILibrary library = nullptr;
+  ANARIDevice d = newGuardDevice(library);
+
+  ANARIFrame frame = anariNewFrame(d);
+  anariCommitParameters(d, frame);
+  for (int i = 0; i < 3; i++) {
+    const auto start = std::chrono::steady_clock::now();
+    anariRenderFrame(d, frame);
+    CHECK(anariFrameReady(d, frame, ANARI_WAIT) == 1);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    std::printf(
+        "ready 2 ms after its callback, found in %.1f ms\n", seconds * 1e3);
+    CHECK(seconds < 0.3);
+  }
+
+  anariRelease(d, frame);
+  anariRelease(d, d);
+  anariUnloadLibrary(library);
+  unlink(log.c_str());
+}
+
 int main(int argc, char *argv[])
 {
   if (argc > 1 && std::strcmp(argv[1], "threshold") == 0)
@@ -340,6 +371,8 @@ int main(int argc, char *argv[])
     regionBudget();
   else if (argc > 1 && std::strcmp(argv[1], "probe") == 0)
     probePeriod();
+  else if (argc > 1 && std::strcmp(argv[1], "early") == 0)
+    earlyCallback();
   else
     counters();
   std::printf("passed\n");

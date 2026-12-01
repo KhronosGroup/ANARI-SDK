@@ -17,6 +17,8 @@
 // The device subtype 'slow' is a device without the frame completion callback
 // extension whose every render takes 200 ms. The subtype 'late' has the
 // extension and calls back at once, and its renders too are over 200 ms later.
+// The subtype 'early' calls back at once and its renders are over 2 ms later,
+// as a device may call back just before it says the frame is ready.
 
 #include <anari/backend/DeviceImpl.h>
 #include <anari/backend/LibraryImpl.h>
@@ -48,6 +50,7 @@ const char *EXTENSIONS[] = {"ANARI_KHR_GEOMETRY_TRIANGLE",
 const char *SLOW_EXTENSIONS[] = {"ANARI_KHR_CAMERA_PERSPECTIVE", nullptr};
 
 constexpr auto SLOW_RENDER = std::chrono::milliseconds(200);
+constexpr auto EARLY_CALLBACK_LEAD = std::chrono::milliseconds(2);
 
 std::string quoted(const char *s)
 {
@@ -104,8 +107,8 @@ struct Recorder : public anari::DeviceImpl
     std::vector<float> depth;
   };
 
-  Recorder(ANARILibrary library, bool slow, bool late)
-      : anari::DeviceImpl(library), m_slow(slow), m_late(late)
+  Recorder(ANARILibrary library, bool slow, bool late, bool early)
+      : anari::DeviceImpl(library), m_slow(slow), m_late(late), m_early(early)
   {
     if (const char *path = std::getenv("GUARD_RECORDER_LOG"))
       m_log = std::fopen(path, "a");
@@ -593,6 +596,8 @@ struct Recorder : public anari::DeviceImpl
       f->renders++;
       if (m_slow || m_late)
         m_ready = std::chrono::steady_clock::now() + SLOW_RENDER;
+      else if (m_early)
+        m_ready = std::chrono::steady_clock::now() + EARLY_CALLBACK_LEAD;
       if (!m_slow && f->callback)
         f->callback(f->callbackUserData, this_device(), frame);
     }
@@ -620,6 +625,7 @@ struct Recorder : public anari::DeviceImpl
   FILE *m_log{nullptr};
   const bool m_slow;
   const bool m_late;
+  const bool m_early;
   std::chrono::steady_clock::time_point m_ready{}; // of the latest render
   uintptr_t m_last{0};
   uint32_t m_references{1};
@@ -656,7 +662,8 @@ struct RecorderLibrary : public anari::LibraryImpl
     status("recorder: loading");
     return ANARIDevice(new Recorder(this_library(),
         std::strcmp(subtype, "slow") == 0,
-        std::strcmp(subtype, "late") == 0));
+        std::strcmp(subtype, "late") == 0,
+        std::strcmp(subtype, "early") == 0));
   }
 
   const char **getDeviceExtensions(const char *subtype) override
