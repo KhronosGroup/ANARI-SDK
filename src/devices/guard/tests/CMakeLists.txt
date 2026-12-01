@@ -27,7 +27,7 @@ endif()
 # CEILING sets the array ceiling, which is otherwise the default.
 function(guard_test name)
   cmake_parse_arguments(ARG
-    "FAULTS" "WRAPPED;CEILING" "SOURCES;COMMAND;LABELS" ${ARGN})
+    "FAULTS" "WRAPPED;CEILING;FLOOR" "SOURCES;COMMAND;LABELS" ${ARGN})
   if (ARG_SOURCES)
     add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE anari::anari Threads::Threads)
@@ -51,6 +51,9 @@ function(guard_test name)
   endif()
   if (ARG_CEILING)
     list(APPEND environment "ANARI_GUARD_INLINE_THRESHOLD=set:${ARG_CEILING}")
+  endif()
+  if (ARG_FLOOR)
+    list(APPEND environment "ANARI_GUARD_REGION_FLOOR=set:${ARG_FLOOR}")
   endif()
   if (ARG_FAULTS)
     list(APPEND environment "ANARI_GUARD_HOST=set:$<TARGET_FILE:guardTestHost>")
@@ -94,15 +97,17 @@ target_link_libraries(guard_wire PRIVATE anari_guard_common)
 
 guard_test(guard_counters SOURCES counters.cpp LABELS unit)
 guard_test(guard_inline_threshold COMMAND guard_counters threshold LABELS unit)
+guard_test(guard_region_budget COMMAND guard_counters budget LABELS unit)
 guard_test(guard_probe_period COMMAND guard_counters probe LABELS unit)
 
 ## Bulk data ##
 
-# At the default array ceiling, which every array of its scenes is below, and
-# at one that the larger of them are above
+# At the default array ceiling and floor, which every array of its scenes is
+# below and only the larger above, and at a ceiling that the larger are above
+# and a floor that only the smallest are below
 guard_test(guard_regions SOURCES regions.cpp LABELS data)
 guard_test(guard_regions_low_ceiling
-  COMMAND guard_regions CEILING 4096 LABELS data)
+  COMMAND guard_regions CEILING 4096 FLOOR 1024 LABELS data)
 
 # Released handles left in an object array: the same pixels as in-process
 guard_test(guard_released_elements SOURCES released_elements.cpp LABELS data)

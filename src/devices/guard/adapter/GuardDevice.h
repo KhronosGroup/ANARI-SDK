@@ -153,10 +153,11 @@ struct GuardDevice : public anari::DeviceImpl
   // region when there is one, else bytes sent inline.
   //
   // An array at or above the array ceiling has its region from the start.
-  // One below it crosses inline the first time and is given a region when it
-  // is written again: a shared array at its first unmap, a managed array at
-  // its second mapping, which moves it out of 'owned'. Object arrays never
-  // keep a region.
+  // One below it crosses inline the first time and, if it is at least the
+  // array floor, is given a region when it is written again: a shared array
+  // at its first unmap, a managed array at its second mapping, which moves it
+  // out of 'owned'. One below the floor always crosses inline. Object arrays
+  // never keep a region.
   struct ArrayState
   {
     ANARIDataType type{ANARI_UNKNOWN};
@@ -246,7 +247,7 @@ struct GuardDevice : public anari::DeviceImpl
   };
 
   GuardDevice(ANARILibrary library,
-      const HostConnection &host,
+      HostConnection &&host,
       const WrappedDevice &wrapped);
   ~GuardDevice() override = default;
 
@@ -323,7 +324,8 @@ struct GuardDevice : public anari::DeviceImpl
       MessageHeader &header,
       Buffer &payload,
       int *descriptor = nullptr);
-  // Region::create(), counted.
+  // Region::create() for a region the host will be sent, counted. False, so
+  // that the contents cross inline, past the region budget.
   bool newRegion(size_t bytes, platform::Region &out);
   // The counter the property 'name' reads; false if it names none.
   bool counter(const char *name, uint64_t &value) const;
@@ -455,6 +457,8 @@ struct GuardDevice : public anari::DeviceImpl
   std::atomic<uint64_t> m_bytesReceived{0};
   // Regions made for this device, by the adapter or by the host
   std::atomic<uint64_t> m_regionsCreated{0};
+  // Regions sent to the host, which counts those it unmaps in the count page
+  std::atomic<uint64_t> m_regionsSent{0};
 
   // Covers the buffer of pipelined calls and the call channel
   std::mutex m_callMutex;

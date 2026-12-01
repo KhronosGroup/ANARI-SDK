@@ -6,6 +6,7 @@
 // The OS seam: every operating-system facility the guard device uses is
 // declared here and implemented once per platform under platform/<os>/.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -63,8 +64,10 @@ class Region
   Region &operator=(const Region &) = delete;
 
   // A new, zero-filled, writable region of 'size' bytes, whose memory is
-  // committed here and now. False if the system cannot provide it.
-  static bool create(size_t size, Region &out);
+  // committed here and now. False if the system cannot provide it. 'name'
+  // is what the system shows for it, if anything; null for an ordinary
+  // region.
+  static bool create(size_t size, Region &out, const char *name = nullptr);
 
   // Map a region received from the other process, all of it. False unless
   // the descriptor names a region whose size can no longer change. The caller
@@ -101,11 +104,23 @@ class Region
 
   void reset();
 
+  // Add one to '*counter' when this mapping ends, however it ends. The
+  // counter must outlive the mapping; it moves with the Region.
+  void countUnmapIn(std::atomic<uint64_t> *counter)
+  {
+    m_unmapCounter = counter;
+  }
+
  private:
   void *m_data{nullptr};
   size_t m_size{0};
   int m_descriptor{-1};
+  std::atomic<uint64_t> *m_unmapCounter{nullptr};
 };
+
+// How many mappings a process may have; each region takes one in each process
+// that maps it. A conservative guess when the system will not say.
+uint64_t mappingLimit();
 
 // Host process ///////////////////////////////////////////////////////////////
 

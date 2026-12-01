@@ -5,8 +5,10 @@
 // once and written again, and mapped frames on both sides of their own
 // threshold, give the same pixels through the guard device as the wrapped
 // device does in-process; and regions come and go with the objects they
-// belong to. Run at the default ceiling of 1 MB, where every array of the
-// scenes is below it, and at one of 4 KB, where the larger ones are above.
+// belong to. Run at the default ceiling of 1 MB and floor of 64 KB, where
+// every array of the scenes is below the ceiling and only the largest at or
+// above the floor, and at a ceiling of 4 KB and floor of 1 KB, where the
+// larger ones are above the ceiling and the smallest below the floor.
 
 #include "TestSupport.h"
 
@@ -51,7 +53,7 @@ struct Scene
   // How many times each array the application hands over is written: once
   // when it is made, and then again.
   int writes;
-  // How many regions that takes at the default ceiling.
+  // How many regions that takes at the default ceiling and floor.
   int regions;
 };
 
@@ -345,7 +347,7 @@ static void onDeleteSmall(const void *, const void *)
 // Regions appear with the objects that need them and go when those do, in
 // the application and in the host.
 static void checkRegionLifetimes(
-    ANARIDevice d, uint64_t ceiling, bool dropsPromptly)
+    ANARIDevice d, uint64_t ceiling, uint64_t floor, bool dropsPromptly)
 {
   const pid_t self = getpid();
   const pid_t host = findChild(self, "anariGuardHost");
@@ -355,7 +357,7 @@ static void checkRegionLifetimes(
   CHECK(countRegions(host) == 0);
 
   const uint64_t big = ceiling; // floats: four times the ceiling
-  const uint64_t small = 1 << 8; // floats: 1 KB
+  const uint64_t small = floor / sizeof(float); // exactly the floor
   const uint64_t edge = ceiling / sizeof(float); // exactly the ceiling
 
   // Arrays at or above the ceiling: a region each, from the start
@@ -435,6 +437,27 @@ static void checkRegionLifetimes(
   CHECK(anariMapArray(d, once));
   anariUnmapArray(d, once);
   CHECK(countRegions(self) == 5);
+
+  // Nor does one below the floor, however often it is written.
+  ANARIArray1D tinyManaged =
+      anariNewArray1D(d, nullptr, nullptr, nullptr, ANARI_FLOAT32, small - 1);
+  std::vector<float> tinyMemory(small - 1, 3.f);
+  ANARIArray1D tinyShared = anariNewArray1D(
+      d, tinyMemory.data(), nullptr, nullptr, ANARI_FLOAT32, small - 1);
+  for (int write = 1; write <= 3; write++) {
+    auto *tiny = static_cast<float *>(anariMapArray(d, tinyManaged));
+    CHECK(tiny);
+    tiny[0] = float(write);
+    anariUnmapArray(d, tinyManaged);
+    CHECK(anariMapArray(d, tinyShared) == tinyMemory.data());
+    tinyMemory[0] = float(write);
+    anariUnmapArray(d, tinyShared);
+  }
+  CHECK(countRegions(self) == 5);
+  sync(d);
+  CHECK(countRegions(host) == 5);
+  anariRelease(d, tinyManaged);
+  anariRelease(d, tinyShared);
 
   anariRelease(d, managed);
   anariRelease(d, smallManaged);
@@ -579,14 +602,20 @@ int main()
   const uint64_t ceiling =
       ceilingText ? std::strtoull(ceilingText, nullptr, 10) : defaultCeiling;
   CHECK(ceiling >= 4096);
+  const char *floorText = std::getenv("ANARI_GUARD_REGION_FLOOR");
+  const uint64_t defaultFloor = 64 * 1024;
+  const uint64_t floor =
+      floorText ? std::strtoull(floorText, nullptr, 10) : defaultFloor;
+  CHECK(floor >= 2 * sizeof(float) && floor < ceiling);
 
   // 4000 triangles are 144 KB of positions; 2500 surfaces are 20 KB of
   // handles; 640x480 is 1.2 MB a channel and 32x32 is 4 KB. One surface of
-  // 20 triangles is 720 bytes of positions.
+  // 20 triangles is 720 bytes of positions, and of one triangle 36 bytes.
   //
-  // The regions, at the default ceiling: one for each position array that is
-  // written again, unless it goes by a parameter mapping; none for the
-  // surfaces or the colors; two for the frame's channels at 640x480.
+  // The regions, at the default ceiling and floor: one for each position
+  // array of 144 KB that is written again, unless it goes by a parameter
+  // mapping; none for the smaller position arrays, the surfaces or the
+  // colors; two for the frame's channels at 640x480.
   const Scene scenes[] = {
       {"one surface, shared", 1, 4000, Path::SHARED, 640, 480, 3, 1 + 2},
       {"one surface, managed", 1, 4000, Path::MANAGED, 640, 480, 3, 1 + 2},
@@ -608,8 +637,8 @@ int main()
           32,
           1,
           0},
-      {"many surfaces, shared", 2500, 1, Path::SHARED, 640, 480, 2, 2500 + 2},
-      {"many surfaces, managed", 2500, 1, Path::MANAGED, 640, 480, 3, 2500 + 2},
+      {"many surfaces, shared", 2500, 1, Path::SHARED, 640, 480, 2, 2},
+      {"many surfaces, managed", 2500, 1, Path::MANAGED, 640, 480, 3, 2},
       {"many surfaces, parameter mapping",
           2500,
           1,
@@ -618,8 +647,8 @@ int main()
           480,
           3,
           2},
-      {"small everything, shared", 3, 20, Path::SHARED, 32, 32, 3, 3},
-      {"small everything, managed", 3, 20, Path::MANAGED, 32, 32, 3, 3},
+      {"small everything, shared", 3, 20, Path::SHARED, 32, 32, 3, 0},
+      {"small everything, managed", 3, 20, Path::MANAGED, 32, 32, 3, 0},
       {"small everything, parameter mapping",
           3,
           20,
@@ -660,11 +689,12 @@ int main()
       CHECK(actual.frames[i].size() == expected.frames[i].size());
       CHECK(actual.frames[i] == expected.frames[i]);
     }
-    if (ceiling == defaultCeiling)
+    if (ceiling == defaultCeiling && floor == defaultFloor)
       CHECK(actual.regions == uint64_t(scene.regions));
   }
 
-  checkRegionLifetimes(guarded, ceiling, std::string(wrapped) == "helide");
+  checkRegionLifetimes(
+      guarded, ceiling, floor, std::string(wrapped) == "helide");
 
   anariRelease(guarded, guarded);
   anariUnloadLibrary(guardLibrary);

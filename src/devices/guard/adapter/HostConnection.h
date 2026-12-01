@@ -28,9 +28,20 @@ struct HostConnection
   int call{-1};
   int event{-1};
   platform::HostProcess process;
+  // Sent with the hello, mapped read-only: how many of the regions it has
+  // been sent the host has unmapped. Readable after the host has ended.
+  platform::Region countPage;
 
   // Find and start anariGuardHost and check its hello.
   bool start(std::string &error);
+
+  uint64_t regionsUnmapped() const
+  {
+    return countPage
+        ? static_cast<const std::atomic<uint64_t> *>(countPage.data())
+              ->load(std::memory_order_relaxed)
+        : 0;
+  }
 
   // End a host that is no longer wanted and release everything held for it.
   void kill();

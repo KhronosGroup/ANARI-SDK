@@ -8,7 +8,7 @@
 namespace anari_guard {
 
 // Bumped by hand whenever any message changes.
-constexpr uint32_t PROTOCOL_VERSION = 6;
+constexpr uint32_t PROTOCOL_VERSION = 7;
 
 struct MessageHeader
 {
@@ -28,11 +28,12 @@ constexpr ObjectId DEVICE_ID = 1;
 // has released, and whose id both sides have therefore forgotten.
 constexpr ObjectId UNCHANGED_ID = ~ObjectId(0);
 
-// The two constants that common/Tuning.h lets the environment override: the
+// The constants that common/Tuning.h lets the environment override: the
 // array ceiling, the size from which an array's contents always cross in a
-// region, and how often the host asks the wrapped device whether an
-// outstanding render is over.
+// region; the array floor, the size below which they never do; and how often
+// the host asks the wrapped device whether an outstanding render is over.
 constexpr uint64_t DEFAULT_ARRAY_CEILING = 1024 * 1024;
+constexpr uint64_t DEFAULT_ARRAY_FLOOR = 64 * 1024;
 constexpr uint64_t DEFAULT_PROBE_PERIOD_US = 1000;
 
 // The size from which a mapped frame channel crosses in a region, which the
@@ -56,7 +57,7 @@ constexpr uint32_t NULL_STRING = 0xffffffffu;
 enum class Op : uint16_t
 {
   // Session
-  HELLO = 1, // host -> adapter: uint32 version
+  HELLO = 1, // host -> adapter: uint32 version, with the count page
   CREATE_DEVICE, // library, subtype -> ok flag, failure text
   QUERY_EXTENSIONS, // library, subtype -> ok flag, failure text, string list
   RELEASE_DEVICE, // -> empty reply

@@ -122,8 +122,15 @@ Calls that return nothing are sent without waiting for the host; a call that
 returns a value is a round trip to the host. Array data of 1 MB or more
 crosses in memory shared with the host: a managed array or a mapped parameter
 array is written straight into it, a shared array is copied once. A smaller
-array crosses in its message the first time and is given shared memory when
-it is written again. The wrapped device never copies.
+array crosses in its message the first time and, from 64 KB, is given shared
+memory when it is written again; one below 64 KB crosses in its message every
+time. The wrapped device never copies.
+
+Each block of shared memory takes a mapping in both processes, and a process
+may only have so many (`vm.max_map_count`). The host holds a block for each
+array the wrapped device still has, so the adapter keeps their number within
+a quarter of that limit: past it, array data crosses in its message until the
+wrapped device lets go of some.
 
 The cost that grows is frame readback. `anariMapFrame` is a round trip in
 which the host copies the channel once, so each frame costs more with every
@@ -151,6 +158,8 @@ None of these is a promise; they exist for measuring.
 | Environment variable | Meaning |
 | --- | --- |
 | `ANARI_GUARD_INLINE_THRESHOLD` | bytes from which an array crosses in shared memory from the start (default 1048576) |
+| `ANARI_GUARD_REGION_FLOOR` | bytes below which an array never crosses in shared memory (default 65536) |
+| `ANARI_GUARD_REGION_BUDGET` | how many blocks of shared memory the host may hold for arrays (default a quarter of `vm.max_map_count`) |
 | `ANARI_GUARD_PROBE_PERIOD_US` | how often, in microseconds, the host asks the wrapped device whether an outstanding render is over (default 1000) |
 
 ## Tests
@@ -181,7 +190,9 @@ The adapter and the host are joined by two UNIX stream sockets: a *call
 channel* for calls and their answers, and an *event channel* for what the
 host sends unasked (status messages, frame completions). Object handles are
 integers the adapter chooses, so creating an object needs no answer. Bulk
-data crosses in sealed `memfd` regions that both processes map. The adapter
+data crosses in sealed `memfd` regions that both processes map. The host
+counts the regions it unmaps in a page it shares with the adapter, which is
+how the adapter knows how many the host holds. The adapter
 learns of device death from a pidfd on the host, or from either channel
 failing.
 
