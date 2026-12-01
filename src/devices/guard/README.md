@@ -180,8 +180,13 @@ ctest -L acceptance   # anariRenderTests through guard, against in-process
   call it is given. Neither is installed.
 - `-DGUARD_SANITIZE=ON` builds the device with AddressSanitizer and
   UndefinedBehaviorSanitizer, `-DGUARD_SANITIZE_THREAD=ON` with
-  ThreadSanitizer (suppressions in `tests/tsan.supp`). The tests that load
-  helide into the test program do not pass under ThreadSanitizer.
+  ThreadSanitizer (suppressions in `tests/tsan.supp`). Only the device and
+  its tests are built with either; the rest of the SDK, helide among it, is
+  not. Under AddressSanitizer, `anariRenderTests` is run with the sanitizer's
+  runtime preloaded and its own leaks unreported. Under ThreadSanitizer the
+  tests that also load helide into themselves leave out reports on races
+  inside helide, Embree and TBB (`tests/tsan_in_process.supp`), and the
+  `anariRenderTests` tests are not run.
 
 ## How it works
 

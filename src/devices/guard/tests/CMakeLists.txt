@@ -15,6 +15,16 @@ set(GUARD_TEST_LAUNCHER)
 if (GUARD_SANITIZE_THREAD)
   list(APPEND GUARD_TEST_ENVIRONMENT
     "TSAN_OPTIONS=set:suppressions=${CMAKE_CURRENT_LIST_DIR}/tsan.supp")
+  # A test that also loads the wrapped device into itself is reported on for
+  # what that device, built without ThreadSanitizer, does inside itself; such
+  # a test leaves those reports out too, in its host as well as in itself.
+  set(GUARD_TSAN_IN_PROCESS ${CMAKE_CURRENT_BINARY_DIR}/tsan_in_process.supp)
+  file(READ ${CMAKE_CURRENT_LIST_DIR}/tsan.supp suppressions)
+  file(READ ${CMAKE_CURRENT_LIST_DIR}/tsan_in_process.supp in_process)
+  file(WRITE ${GUARD_TSAN_IN_PROCESS} "${suppressions}\n${in_process}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_LIST_DIR}/tsan.supp
+    ${CMAKE_CURRENT_LIST_DIR}/tsan_in_process.supp)
   find_program(GUARD_SETARCH setarch)
   if (GUARD_SETARCH)
     set(GUARD_TEST_LAUNCHER ${GUARD_SETARCH} ${CMAKE_SYSTEM_PROCESSOR} -R)
@@ -22,12 +32,15 @@ if (GUARD_SANITIZE_THREAD)
 endif()
 
 # guard_test(<name> [SOURCES ...] [COMMAND ...] [LABELS ...]
-#   [WRAPPED <library>] [CEILING <bytes>] [FAULTS])
+#   [WRAPPED <library>] [CEILING <bytes>] [FLOOR <bytes>] [FAULTS]
+#   [IN_PROCESS])
 # FAULTS runs the test over guardTestHost, which dies where the test says.
-# CEILING sets the array ceiling, which is otherwise the default.
+# CEILING and FLOOR set the array ceiling and floor, which are otherwise the
+# defaults. IN_PROCESS says the test also loads the wrapped device into itself.
 function(guard_test name)
   cmake_parse_arguments(ARG
-    "FAULTS" "WRAPPED;CEILING;FLOOR" "SOURCES;COMMAND;LABELS" ${ARGN})
+    "FAULTS;IN_PROCESS" "WRAPPED;CEILING;FLOOR" "SOURCES;COMMAND;LABELS"
+    ${ARGN})
   if (ARG_SOURCES)
     add_executable(${name} ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE anari::anari Threads::Threads)
@@ -57,6 +70,10 @@ function(guard_test name)
   endif()
   if (ARG_FAULTS)
     list(APPEND environment "ANARI_GUARD_HOST=set:$<TARGET_FILE:guardTestHost>")
+  endif()
+  if (ARG_IN_PROCESS AND GUARD_TSAN_IN_PROCESS)
+    list(APPEND environment
+      "TSAN_OPTIONS=set:suppressions=${GUARD_TSAN_IN_PROCESS}")
   endif()
   set_tests_properties(${name} PROPERTIES
     ENVIRONMENT_MODIFICATION "${environment}"
@@ -109,18 +126,20 @@ guard_test(guard_early_callback COMMAND guard_counters early LABELS unit)
 # At the default array ceiling and floor, which every array of its scenes is
 # below and only the larger above, and at a ceiling that the larger are above
 # and a floor that only the smallest are below
-guard_test(guard_regions SOURCES regions.cpp LABELS data)
+guard_test(guard_regions SOURCES regions.cpp LABELS data IN_PROCESS)
 guard_test(guard_regions_low_ceiling
-  COMMAND guard_regions CEILING 4096 FLOOR 1024 LABELS data)
+  COMMAND guard_regions CEILING 4096 FLOOR 1024 LABELS data IN_PROCESS)
 
 # Released handles left in an object array: the same pixels as in-process
-guard_test(guard_released_elements SOURCES released_elements.cpp LABELS data)
+guard_test(guard_released_elements
+  SOURCES released_elements.cpp LABELS data IN_PROCESS)
 guard_test(guard_released_elements_low_ceiling
-  COMMAND guard_released_elements CEILING 16384 LABELS data)
+  COMMAND guard_released_elements CEILING 16384 LABELS data IN_PROCESS)
 
 ## Frame completion ##
 
-guard_test(guard_frame_completion SOURCES frame_completion.cpp LABELS frames)
+guard_test(guard_frame_completion
+  SOURCES frame_completion.cpp LABELS frames IN_PROCESS)
 # Over the recording device as one without the completion callback extension
 guard_test(guard_frame_completion_timeout
   COMMAND guard_frame_completion timeout LABELS frames)
@@ -212,8 +231,26 @@ else()
   set(GUARD_RENDER_TESTS $<TARGET_FILE:anariRenderTests>)
 endif()
 
-# Not under ThreadSanitizer, whose runtime cannot be loaded into a program
-# that was built without it.
+# Under AddressSanitizer the program, built without it, is given its runtime
+# ahead of everything else, and its own leaks, which are not the device's, go
+# unreported. Not under ThreadSanitizer, whose runtime cannot be loaded into a
+# program that was built without it.
+set(GUARD_RENDER_TESTS_ENVIRONMENT)
+if (GUARD_RENDER_TESTS AND GUARD_SANITIZE)
+  execute_process(
+    COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=libasan.so
+    OUTPUT_VARIABLE GUARD_ASAN_RUNTIME
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if (IS_ABSOLUTE "${GUARD_ASAN_RUNTIME}" AND EXISTS "${GUARD_ASAN_RUNTIME}")
+    set(GUARD_RENDER_TESTS_ENVIRONMENT
+      "LD_PRELOAD=set:${GUARD_ASAN_RUNTIME}"
+      "ASAN_OPTIONS=set:detect_leaks=0")
+  else()
+    message(STATUS "guard: no shared AddressSanitizer runtime to give "
+      "anariRenderTests; its tests are left out")
+    set(GUARD_RENDER_TESTS)
+  endif()
+endif()
 if (GUARD_RENDER_TESTS AND NOT GUARD_SANITIZE_THREAD)
   # Correct frames: the same images as the device loaded in-process.
   guard_test(guard_acceptance_helide
@@ -238,4 +275,10 @@ if (GUARD_RENDER_TESTS AND NOT GUARD_SANITIZE_THREAD)
     COMMAND guardRunFaulted renderFrame:3:after:segv
       ${GUARD_RENDER_TESTS} --library guard
     LABELS death unmodified FAULTS)
+
+  if (GUARD_RENDER_TESTS_ENVIRONMENT)
+    set_property(TEST guard_acceptance_helide guard_render_tests_outside_kill
+        guard_render_tests_faulted
+      APPEND PROPERTY ENVIRONMENT_MODIFICATION ${GUARD_RENDER_TESTS_ENVIRONMENT})
   endif()
+endif()
