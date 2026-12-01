@@ -90,7 +90,10 @@ bool HostConnection::start(std::string &error)
 
   MessageHeader header;
   Buffer payload;
-  if (!recvMessage(call, header, payload) || Op(header.opcode) != Op::HELLO) {
+  int descriptor = -1;
+  if (!recvMessage(call, header, payload, descriptor)
+      || Op(header.opcode) != Op::HELLO) {
+    platform::closeDescriptor(descriptor);
     error = "'" + executable + "' ended before saying hello";
     kill();
     return false;
@@ -98,9 +101,18 @@ bool HostConnection::start(std::string &error)
   Reader r(payload);
   uint32_t version = r.pod<uint32_t>();
   if (!r.ok() || version != PROTOCOL_VERSION) {
+    platform::closeDescriptor(descriptor);
     error = "'" + executable + "' speaks protocol version "
         + std::to_string(version) + ", this guard library "
         + std::to_string(PROTOCOL_VERSION);
+    kill();
+    return false;
+  }
+  const bool mapped = platform::Region::map(descriptor, false, countPage);
+  platform::closeDescriptor(descriptor);
+  if (!mapped || countPage.size() < sizeof(std::atomic<uint64_t>)) {
+    countPage = platform::Region();
+    error = "'" + executable + "' said hello without a count page";
     kill();
     return false;
   }

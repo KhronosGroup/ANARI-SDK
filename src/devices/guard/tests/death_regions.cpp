@@ -46,7 +46,7 @@ int main()
   const pid_t self = getpid();
 
   const uint64_t count = 1 << 18; // floats: 1 MB, the array ceiling
-  const uint64_t few = 1 << 12; // floats: 16 KB, far below it
+  const uint64_t few = 1 << 14; // floats: 64 KB, the array floor
 
   ANARIArray1D managed =
       anariNewArray1D(d, nullptr, nullptr, nullptr, ANARI_FLOAT32, count);

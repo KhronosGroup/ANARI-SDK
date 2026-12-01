@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -63,6 +64,11 @@ struct ArrayBacking
     std::free(heap);
   }
 };
+
+// In the count page sent with the hello: how many of the regions the adapter
+// has sent the host has unmapped since. The adapter reads it to keep the
+// regions the host holds within its budget.
+std::atomic<uint64_t> *g_regionsUnmapped = nullptr;
 
 // The wrapped device's deleter for every array: it may hold an array longer
 // than the application does, so this, not the release, is when the host lets
@@ -229,13 +235,23 @@ struct Host
 int Host::run()
 {
   {
+    // The count page. The host's mapping is never let go of: the wrapped
+    // device may free arrays, and so count, until the process exits.
+    platform::Region page;
+    if (!platform::Region::create(
+            sizeof(std::atomic<uint64_t>), page, "anari-guard-count"))
+      return 1;
+    g_regionsUnmapped = new (page.data()) std::atomic<uint64_t>(0);
     Buffer hello;
     {
-      Writer w(hello, Op::HELLO);
+      Writer w(hello, Op::HELLO, 1);
       w.pod(PROTOCOL_VERSION);
     }
-    if (!platform::sendAll(m_call, hello.data(), hello.size()))
+    if (!platform::sendWithDescriptor(
+            m_call, hello.data(), hello.size(), page.descriptor()))
       return 1;
+    page.closeDescriptor();
+    new platform::Region(std::move(page));
   }
 
   // Exactly one first message, of one of two kinds.
@@ -741,11 +757,12 @@ void Host::newArray(int dims, Reader &r)
     const int descriptor = takeDescriptor();
     const bool mapped =
         platform::Region::map(descriptor, true, backing->region);
+    backing->region.countUnmapIn(g_regionsUnmapped);
     platform::closeDescriptor(descriptor);
     if (descriptor < 0 || !r.ok())
       protocolError("array in a region, without the region");
     if (!mapped)
-      fatal("cannot map an array's region");
+      fatal("cannot map an array's region (vm.max_map_count reached?)");
     if (length != bytes || offset > backing->region.size()
         || length > backing->region.size() - offset)
       protocolError("array does not fit its region");
@@ -814,11 +831,12 @@ void Host::unmapArray(Reader &r)
       const bool objects = anari::isObject(type);
       platform::Region arrived;
       const bool mapped = platform::Region::map(descriptor, false, arrived);
+      arrived.countUnmapIn(g_regionsUnmapped);
       platform::closeDescriptor(descriptor);
       if (!r.ok())
         protocolError("array in a region, without its place there");
       if (!mapped)
-        fatal("cannot map an array's region");
+        fatal("cannot map an array's region (vm.max_map_count reached?)");
       if (length != bytes || offset > arrived.size()
           || length > arrived.size() - offset)
         protocolError("array does not fit its region");

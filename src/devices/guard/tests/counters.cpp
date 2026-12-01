@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The adapter's traffic counters, read as properties of the device, and the
-// two tuning variables. With no argument: the counters, at the default array
-// ceiling. 'threshold' and 'probe' each set one variable and show that the
-// guard device goes by it.
+// tuning variables. With no argument: the counters, at the default array
+// ceiling. 'threshold', 'budget' and 'probe' each set one variable and show
+// that the guard device goes by it.
 
 #include "Recording.h"
 #include "TestSupport.h"
@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 using namespace guard_test;
@@ -248,6 +249,60 @@ static void inlineThreshold()
   unlink(log.c_str());
 }
 
+// A round trip: everything sent before it has been executed by the host.
+static void sync(ANARIDevice d)
+{
+  int32_t version = 0;
+  anariGetProperty(
+      d, d, "version", ANARI_INT32, &version, sizeof(version), ANARI_WAIT);
+}
+
+// ANARI_GUARD_REGION_BUDGET caps the regions the host holds for arrays: past
+// it, contents cross inline until the wrapped device lets go of an array.
+static void regionBudget()
+{
+  setenv("ANARI_GUARD_REGION_BUDGET", "2", 1);
+  const std::string log = useRecordingDevice();
+  ANARILibrary library = nullptr;
+  ANARIDevice d = newGuardDevice(library);
+
+  const size_t bytes = 1024 * 1024; // the default ceiling
+  std::vector<uint8_t> data(bytes, 7);
+  auto newArray = [&]() {
+    const uint64_t before = counter(d, "guard.regionsCreated");
+    ANARIArray1D array =
+        anariNewArray1D(d, data.data(), nullptr, nullptr, ANARI_UINT8, bytes);
+    CHECK(array);
+    return std::make_pair(array, counter(d, "guard.regionsCreated") - before);
+  };
+
+  auto a = newArray();
+  auto b = newArray();
+  CHECK(a.second == 1 && b.second == 1);
+  // The host holds two: a third crosses inline, all of it.
+  const uint64_t sent = counter(d, "guard.bytesSent");
+  auto c = newArray();
+  CHECK(c.second == 0);
+  sync(d);
+  CHECK(counter(d, "guard.bytesSent") - sent >= bytes);
+
+  // Once the wrapped device has let go of one, there is room again.
+  anariRelease(d, a.first);
+  sync(d);
+  auto e = newArray();
+  CHECK(e.second == 1);
+  auto f = newArray();
+  CHECK(f.second == 0);
+
+  anariRelease(d, b.first);
+  anariRelease(d, c.first);
+  anariRelease(d, e.first);
+  anariRelease(d, f.first);
+  anariRelease(d, d);
+  anariUnloadLibrary(library);
+  unlink(log.c_str());
+}
+
 // ANARI_GUARD_PROBE_PERIOD_US is how often the host asks a wrapped device
 // that does not call back whether its render is over. The recording device's
 // 'slow' render takes 200 ms; asked only every 700 ms, the host finds out at
@@ -281,6 +336,8 @@ int main(int argc, char *argv[])
 {
   if (argc > 1 && std::strcmp(argv[1], "threshold") == 0)
     inlineThreshold();
+  else if (argc > 1 && std::strcmp(argv[1], "budget") == 0)
+    regionBudget();
   else if (argc > 1 && std::strcmp(argv[1], "probe") == 0)
     probePeriod();
   else

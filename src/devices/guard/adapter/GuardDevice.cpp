@@ -103,10 +103,9 @@ const void *GuardDevice::intern(Reader &r, bool extensionList)
 
 // Creation and destruction ///////////////////////////////////////////////////
 
-GuardDevice::GuardDevice(ANARILibrary library,
-    const HostConnection &host,
-    const WrappedDevice &wrapped)
-    : anari::DeviceImpl(library), m_host(host), m_wrapped(wrapped)
+GuardDevice::GuardDevice(
+    ANARILibrary library, HostConnection &&host, const WrappedDevice &wrapped)
+    : anari::DeviceImpl(library), m_host(std::move(host)), m_wrapped(wrapped)
 {}
 
 GuardDevice *GuardDevice::create(
@@ -119,7 +118,8 @@ GuardDevice *GuardDevice::create(
   // The threads run from here on, so that whatever the wrapped library says
   // while it loads is drained, and delivered whether or not creation succeeds:
   // as the library's messages, with no device.
-  auto *device = new GuardDevice(library, host, wrapped);
+  auto *device = new GuardDevice(library, std::move(host), wrapped);
+  const int call = device->m_host.call;
   device->startThreads();
 
   Buffer request;
@@ -132,8 +132,8 @@ GuardDevice *GuardDevice::create(
   MessageHeader header;
   Buffer reply;
   device->countSent(request.size());
-  bool ok = platform::sendAll(host.call, request.data(), request.size())
-      && device->receive(host.call, header, reply);
+  bool ok = platform::sendAll(call, request.data(), request.size())
+      && device->receive(call, header, reply);
   if (!ok)
     error = "the host ended while creating the wrapped device";
   else {
@@ -612,6 +612,13 @@ bool GuardDevice::receive(
 
 bool GuardDevice::newRegion(size_t bytes, platform::Region &out)
 {
+  // Every region made here is for the host, which maps it, so the regions
+  // the host holds are those sent less those it has unmapped. Past the budget
+  // the caller sends inline instead.
+  const uint64_t sent = m_regionsSent;
+  const uint64_t unmapped = std::min(sent, m_host.regionsUnmapped());
+  if (sent - unmapped >= regionBudget())
+    return false;
   if (!platform::Region::create(bytes, out))
     return false;
   m_regionsCreated++;
@@ -738,6 +745,8 @@ void GuardDevice::sendWithDescriptor(Op op, F &&fill, int descriptor)
   if (!platform::sendWithDescriptor(
           m_host.call, message.data(), message.size(), descriptor))
     markDead();
+  else
+    m_regionsSent++;
 }
 
 template <typename F>
@@ -954,8 +963,8 @@ ObjectId GuardDevice::newArray(int dims,
   // A dead device has no host to read one, so there it is made only where the
   // application needs the memory. If the system will not provide a region the
   // contents go inline. Below the ceiling they go inline in any case, and the
-  // array is given a region when it is written again: see unmapArray() and
-  // mapArray().
+  // array is given a region when it is written again, unless it is below the
+  // array floor: see unmapArray() and mapArray().
   //
   // An object array's region is not kept: it carries the ids of this one
   // message and a later unmap gets a region of its own. The host reads a
@@ -1072,10 +1081,11 @@ void *GuardDevice::mapArray(ANARIArray array)
     auto it = m_arrays.find(idOf(array));
     if (it != m_arrays.end()) {
       auto &a = it->second;
-      // A managed array whose contents have crossed inline once is about to
-      // be written again: from here on it lives in a region.
+      // A managed array, at least the array floor, whose contents have
+      // crossed inline once is about to be written again: from here on it
+      // lives in a region.
       const bool promote = a.filled && !a.region && !a.owned.empty()
-          && a.sent.empty() && !m_dead;
+          && a.sent.empty() && a.bytes >= arrayFloor() && !m_dead;
       if (!promote)
         return a.mapped();
       state = &a;
@@ -1125,9 +1135,9 @@ void GuardDevice::unmapArray(ANARIArray array)
       type = a.type;
       bytes = a.bytes;
       found = true;
-      // A shared array whose contents crossed inline when it was made, and
-      // which is now being written again.
-      promote = a.appMemory && !a.region && !sent;
+      // A shared array, at least the array floor, whose contents crossed
+      // inline when it was made, and which is now being written again.
+      promote = a.appMemory && !a.region && !sent && a.bytes >= arrayFloor();
     }
   }
   if (!found) {

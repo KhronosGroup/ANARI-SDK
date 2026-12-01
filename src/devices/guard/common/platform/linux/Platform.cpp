@@ -191,14 +191,19 @@ Region &Region::operator=(Region &&other) noexcept
     m_data = std::exchange(other.m_data, nullptr);
     m_size = std::exchange(other.m_size, 0);
     m_descriptor = std::exchange(other.m_descriptor, -1);
+    m_unmapCounter = std::exchange(other.m_unmapCounter, nullptr);
   }
   return *this;
 }
 
 void Region::reset()
 {
-  if (m_data)
+  if (m_data) {
     munmap(m_data, m_size);
+    if (m_unmapCounter)
+      m_unmapCounter->fetch_add(1, std::memory_order_relaxed);
+  }
+  m_unmapCounter = nullptr;
   m_data = nullptr;
   m_size = 0;
   closeDescriptor();
@@ -210,18 +215,20 @@ void Region::closeDescriptor()
   m_descriptor = -1;
 }
 
-bool Region::create(size_t size, Region &out)
+bool Region::create(size_t size, Region &out, const char *name)
 {
+  if (!name)
+    name = REGION_NAME;
   out.reset();
   if (size == 0)
     return false;
 
   // Kernels before 6.3 reject MFD_NOEXEC_SEAL; one configured to demand it
   // rejects its absence.
-  int fd = memfd_create(
-      REGION_NAME, MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_NOEXEC_SEAL);
+  int fd =
+      memfd_create(name, MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_NOEXEC_SEAL);
   if (fd < 0 && errno == EINVAL)
-    fd = memfd_create(REGION_NAME, MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    fd = memfd_create(name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
   if (fd < 0)
     return false;
 
@@ -274,6 +281,19 @@ bool Region::map(int descriptor, bool writable, Region &out)
   out.m_data = data;
   out.m_size = size;
   return true;
+}
+
+uint64_t mappingLimit()
+{
+  // vm.max_map_count; 65530 is the kernel's default.
+  uint64_t limit = 65530;
+  if (FILE *f = std::fopen("/proc/sys/vm/max_map_count", "r")) {
+    unsigned long long value = 0;
+    if (std::fscanf(f, "%llu", &value) == 1 && value > 0)
+      limit = uint64_t(value);
+    std::fclose(f);
+  }
+  return limit;
 }
 
 void shutdownEndpoint(int endpoint)
