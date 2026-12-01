@@ -1,7 +1,7 @@
 [project] # Project metadata
 name = "helide"
 requires-python = ">=3.10"
-readme = "README.md"
+readme = "README.pypi.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = ["cffi","anari"]
