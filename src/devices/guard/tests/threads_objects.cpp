@@ -435,9 +435,7 @@ static void onStatus(const void *,
   CHECK(direct);
   const std::vector<uint8_t> expected = render(direct, false);
   anariRelease(direct, direct);
-  // Left loaded: unloading a device's library can take its threads' code
-  // from under them (helide's TBB workers may still be starting).
-  (void)directLibrary;
+  anariUnloadLibrary(directLibrary);
   return expected;
 }
 

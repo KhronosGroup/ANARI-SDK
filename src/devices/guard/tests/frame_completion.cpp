@@ -320,9 +320,7 @@ int main(int argc, char *argv[])
   anariRelease(guarded, guarded);
   anariUnloadLibrary(guardLibrary);
   anariRelease(direct, direct);
-  // Left loaded: unloading a device's library can take its threads' code
-  // from under them (helide's TBB workers may still be starting).
-  (void)directLibrary;
+  anariUnloadLibrary(directLibrary);
   std::printf("passed\n");
   return 0;
 }
