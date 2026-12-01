@@ -3,7 +3,9 @@
 
 # Provides anari_embree, which consumers link for Embree and for the
 # tasking system behind anari_embree::parallel_for()
-# (include/anari_embree/parallel_for.h). It uses an installed Embree 4.3 or
+# (include/anari_embree/parallel_for.h), whose threads
+# anari_embree::TaskingLifetime (include/anari_embree/tasking.h) ties to a
+# device's lifetime. It uses an installed Embree 4.3 or
 # newer with TBB when both are found, and otherwise builds Embree from source
 # as a static library with its internal tasking system. Set
 # CMAKE_DISABLE_FIND_PACKAGE_embree=ON to always build from source; point
