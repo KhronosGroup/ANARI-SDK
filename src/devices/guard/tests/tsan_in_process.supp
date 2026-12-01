@@ -1,0 +1,7 @@
+# Added to tsan.supp for the tests that also load the wrapped device into
+# themselves. That device, its Embree and its TBB are built without
+# ThreadSanitizer, which then sees only some of how their threads
+# synchronize: reports on races inside them are not the guard device's.
+race:libanari_library_helide.so
+race:libembree4.so
+race:libtbb.so
