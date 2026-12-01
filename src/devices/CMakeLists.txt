@@ -44,7 +44,7 @@ if (BUILD_PTC_DEVICE)
   add_subdirectory(ptc)
 endif()
 
-option(BUILD_GUARD_DEVICE "Build 'guard' device, which runs another device in a host process (Linux, glibc 2.39+)" OFF)
+option(BUILD_GUARD_DEVICE "Build 'guard' device, which runs another device in a host process (Linux 5.4+)" OFF)
 if (BUILD_GUARD_DEVICE)
   add_subdirectory(guard)
 endif()

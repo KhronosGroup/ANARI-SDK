@@ -9,6 +9,10 @@
 #
 # Works in ./acceptance_<library>, which it empties first and leaves behind.
 
+# A script run with -P gets no policies from a project: without this, CMake
+# before 4.0 reads if(... IN_LIST ...) the old way and fails.
+cmake_minimum_required(VERSION 3.11)
+
 if (NOT RENDER_TESTS OR NOT DEVICE)
   message(FATAL_ERROR "RENDER_TESTS and DEVICE are required")
 endif()

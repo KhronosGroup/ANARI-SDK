@@ -19,8 +19,7 @@ Configure the SDK with `-DBUILD_GUARD_DEVICE=ON`. This builds
   *adapter*, the part of the device that lives in the application;
 - `anariGuardHost`, the host executable, which the adapter starts.
 
-It needs Linux and glibc 2.39 or later (for `pidfd_spawn()`), and nothing
-outside the SDK. It also builds on its own against an installed SDK:
+It needs Linux 5.4 or later (for pidfds), and nothing outside the SDK. It also builds on its own against an installed SDK:
 
 ```
 cmake -S src/devices/guard -B build -DCMAKE_PREFIX_PATH=<SDK install>
@@ -202,6 +201,8 @@ worker asks the wrapped device whether it is over, when the wrapped device
 calls back and otherwise once every probe period.
 
 All Linux-specific code is in `common/platform/linux/`, behind
-`common/platform/Platform.h`. Besides sockets, `memfd` and pidfds, it reads
-`/proc/<pid>/stat` to tell a host that is ending from one that cannot be
-reached.
+`common/platform/Platform.h`. Besides sockets, `memfd` and pidfds (through
+the system calls, not glibc's wrappers, which only recent versions have), it
+reads `/proc/<pid>/stat` to tell a host that is ending from one that cannot
+be reached, and `/proc/self/fd` in the host to close what the application
+left open across the exec.

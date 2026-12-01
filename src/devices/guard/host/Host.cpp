@@ -1194,6 +1194,7 @@ void Host::frameCompleted(const void *userData, ANARIDevice, ANARIFrame)
 
 int runHost(int callEndpoint, int eventEndpoint, CallObserver *observer)
 {
+  platform::closeInheritedDescriptors(callEndpoint, eventEndpoint);
   Host host(callEndpoint, eventEndpoint, observer);
   return host.run();
 }

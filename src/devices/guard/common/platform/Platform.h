@@ -132,12 +132,18 @@ struct HostProcess
 
 // Start 'executable' as `<executable> <call> <event>`, where the two numbers
 // name the host's ends of the channels in the new process. The host inherits
-// stdin, stdout, stderr and those two endpoints and nothing else.
+// stdin, stdout, stderr, those two endpoints and whatever else the
+// application left open across an exec, which it closes at once: see
+// closeInheritedDescriptors().
 bool spawnHost(const std::string &executable,
     int hostCallEnd,
     int hostEventEnd,
     HostProcess &out,
     std::string &error);
+
+// In the host, first of all: close every descriptor but stdin, stdout,
+// stderr and the two given.
+void closeInheritedDescriptors(int keep1, int keep2);
 
 // Safe at any time until forgetHost(), whether or not the host still runs.
 void killHost(const HostProcess &host);
