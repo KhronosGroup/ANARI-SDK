@@ -23,6 +23,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -113,6 +114,10 @@ struct Host
     ANARIFrame frame{nullptr}; // null: creation failed, or released
     uint64_t rendered{0}; // how many renders were asked for
     uint64_t completed{0}; // how many of them a completion accounts for
+    // Set by the wrapped device's callback, on whatever thread it calls from
+    std::atomic<bool> calledBack{false};
+    // After a callback, the worker keeps asking until then: see probe().
+    std::chrono::steady_clock::time_point followUntil{};
   };
 
   // One message off the call channel, on its way to the worker
@@ -378,13 +383,31 @@ void Host::execute(Message &m)
 }
 
 // Ask the wrapped device about every frame with a render outstanding.
+//
+// A wrapped device may call back a moment before anariFrameReady says the
+// frame is ready. The probe that callback posts would then find it not ready,
+// and the next would come a probe period later. So for one probe period after
+// a callback the worker keeps asking, each time behind whatever messages have
+// arrived meanwhile.
 void Host::probe()
 {
   if (!m_device)
     return; // released
+  const auto now = std::chrono::steady_clock::now();
+  const auto period = std::chrono::microseconds(probePeriodMicroseconds());
+  bool follow = false;
   const auto rendering = m_rendering; // complete() takes frames out
-  for (FrameCookie *cookie : rendering)
+  for (FrameCookie *cookie : rendering) {
+    if (cookie->calledBack.exchange(false))
+      cookie->followUntil = now + period;
     probeFrame(*cookie);
+    follow = follow
+        || (cookie->rendered != cookie->completed && cookie->followUntil > now);
+  }
+  if (follow) {
+    std::this_thread::yield();
+    postProbe();
+  }
 }
 
 void Host::probeFrame(FrameCookie &cookie)
@@ -1187,6 +1210,7 @@ void Host::frameCompleted(const void *userData, ANARIDevice, ANARIFrame)
   // to ask; told first, the adapter runs the callback before it hears that.
   auto &cookie = *static_cast<FrameCookie *>(const_cast<void *>(userData));
   cookie.host->sendFrameEvent(Op::FRAME_CALLED_BACK_EVENT, cookie.id);
+  cookie.calledBack = true;
   cookie.host->postProbe();
 }
 

@@ -102,6 +102,7 @@ guard_test(guard_counters SOURCES counters.cpp LABELS unit)
 guard_test(guard_inline_threshold COMMAND guard_counters threshold LABELS unit)
 guard_test(guard_region_budget COMMAND guard_counters budget LABELS unit)
 guard_test(guard_probe_period COMMAND guard_counters probe LABELS unit)
+guard_test(guard_early_callback COMMAND guard_counters early LABELS unit)
 
 ## Bulk data ##
 

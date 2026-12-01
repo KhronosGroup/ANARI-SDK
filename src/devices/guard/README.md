@@ -197,8 +197,10 @@ failing.
 
 In the host, one thread reads the call channel and one worker makes every
 call into the wrapped device, in order. While a render is outstanding the
-worker asks the wrapped device whether it is over, when the wrapped device
-calls back and otherwise once every probe period.
+worker asks the wrapped device whether it is over once every probe period
+and when the wrapped device calls back; a device may call back a moment
+before it says the frame is ready, so after a callback the worker keeps
+asking, between messages, for up to one probe period.
 
 All Linux-specific code is in `common/platform/linux/`, behind
 `common/platform/Platform.h`. Besides sockets, `memfd` and pidfds (through
