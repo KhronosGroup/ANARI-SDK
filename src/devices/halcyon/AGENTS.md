@@ -50,7 +50,11 @@ feature the devices use. Otherwise Embree is fetched and built statically: Embre
 internal tasking, x86 ISAs SSE2 through AVX-512 (NEON2X on ARM), and the device links no TBB.
 Parallel loops call `anari_embree::parallel_for()` (`cmake/anari_embree/include/anari_embree/
 parallel_for.h`, helide's too), which runs on Embree's internal tasking or on TBB
-to match, so on the same thread pool as BVH builds either way. The rest of this paragraph is
+to match, so on the same thread pool as BVH builds either way. `HalcyonDeviceGlobalState::tasking`
+(an `anari_embree::TaskingLifetime`, `include/anari_embree/tasking.h`), declared ahead of
+`taskQueue` as in helide, waits on destruction for TBB's worker threads (`tbb::finalize`), so
+that unloading halcyon right after releasing its last device can't crash a worker still
+starting; with the internal tasking it does nothing. The rest of this paragraph is
 about the built-from-source Embree. There is
 no `EMBREE_API_NAMESPACE`: the ISPC code calls the C API, which a namespace would mangle. Embree's API symbols are hidden in the static library instead, and the tasking
 library's exported `TaskScheduler` is kept out of the device's dynamic symbols

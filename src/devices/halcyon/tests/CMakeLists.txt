@@ -110,6 +110,17 @@ set_tests_properties(halcyon::frame PROPERTIES
   ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:${PROJECT_NAME}>:$ENV{LD_LIBRARY_PATH}"
 )
 
+add_executable(halcyon_test_unload test_unload.cpp)
+target_link_libraries(halcyon_test_unload PRIVATE anari::anari)
+add_dependencies(halcyon_test_unload ${PROJECT_NAME})
+
+# halcyon unloaded just after rendering leaves no TBB worker thread behind
+add_test(NAME halcyon::unload COMMAND halcyon_test_unload)
+set_tests_properties(halcyon::unload PROPERTIES
+  TIMEOUT 60
+  ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:${PROJECT_NAME}>:$ENV{LD_LIBRARY_PATH}"
+)
+
 add_executable(halcyon_test_rendermodes test_rendermodes.cpp)
 target_link_libraries(halcyon_test_rendermodes PRIVATE anari::anari)
 add_dependencies(halcyon_test_rendermodes ${PROJECT_NAME})
