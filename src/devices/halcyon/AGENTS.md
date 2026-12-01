@@ -2682,7 +2682,7 @@ renderer's state for the frame: the `quality`'s `refinementProgress` and `numSam
 `channel.albedo` and `channel.normal` (see [Frame channels](#frame-channels)).
 
 Device properties (`HalcyonDevice::deviceGetProperty()`): `version`, `version.major/minor/patch`
-and `version.name` ("halcyon 0.17.0") report the ANARI SDK's version, as helide's do
+and `version.name` ("halcyon 0.17.1") report the ANARI SDK's version, as helide's do
 (`version` is major × 10000 + minor × 100 + patch). The number comes from `CMakeLists.txt`
 (`ANARI_SDK_VERSION` in the SDK's tree, the found SDK's `anari_VERSION` when built alone),
 which passes it to
