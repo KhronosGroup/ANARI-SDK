@@ -4,10 +4,12 @@
 name: ANARI-SDK CI
 
 # halcyon has its own workflow (halcyon_ci.yml); changes confined to it don't
-# rebuild the SDK here
+# rebuild the SDK here. Pushing a v* tag also builds the SDK and attaches the
+# prebuilt install packages to that tag's release (publish-release below).
 on:
   push:
     branches: [ next_release ]
+    tags: [ 'v*' ]
     paths-ignore:
       - 'src/devices/halcyon/**'
       - '.github/workflows/halcyon_ci.yml'
@@ -103,3 +105,41 @@ jobs:
       with:
         name: ANARI-SDK_macos
         path: ${{ github.workspace }}/build/install
+
+  # On a v* tag, attach ANARI-SDK_<platform>.zip for each platform to the
+  # tag's release, next to the source package (source_package.yml)
+  publish-release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # upload the release assets
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - name: Download the installs
+      uses: actions/download-artifact@v4
+      with:
+        pattern: ANARI-SDK_*
+        path: ${{ runner.temp }}/installs
+    - name: Zip them
+      working-directory: ${{ runner.temp }}/installs
+      run: |
+        for d in ANARI-SDK_*; do
+          (cd "$d" && zip -qr "../$d.zip" .)
+        done
+        ls -l *.zip
+    # The release is created along with (or after) the tag; the builds take
+    # long enough that it normally exists already
+    - name: Wait for the release
+      run: |
+        for i in $(seq 1 30); do
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && exit 0
+          sleep 20
+        done
+        echo "::error::no release for $TAG; create it, then re-run this job"
+        exit 1
+    - name: Attach them to the release
+      working-directory: ${{ runner.temp }}/installs
+      run: gh release upload "$TAG" ANARI-SDK_*.zip --clobber -R "$GITHUB_REPOSITORY"
