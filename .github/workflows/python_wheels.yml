@@ -12,6 +12,7 @@ on:
     tags: [ 'v*' ]
     paths: &wheel_paths
       - 'pyproject.toml'
+      - 'README.pypi.md'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'code_gen/**'

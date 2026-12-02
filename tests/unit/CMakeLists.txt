@@ -19,6 +19,7 @@ add_executable(${PROJECT_NAME}
   test_helide_sphere_radius.cpp
   test_helide_tf1d_opacity.cpp
   test_helide_transform_sampler.cpp
+  test_helide_unload.cpp
   test_helide_volume_instances.cpp
   test_helide_volume_interval.cpp
   test_helide_volume_sampling_rate.cpp
@@ -51,7 +52,8 @@ add_executable(${PROJECT_NAME}
 # samplers, transferFunction1D opacity, volume interval selection, volumes in
 # instances, the volume sampling rate, the sphere radius default, WAIT queries
 # while rendering, waits a mapped array blocks, world bounds, released shared
-# arrays, 1D array ranges, frames released without waiting), which load helide
+# arrays, 1D array ranges, frames released without waiting, helide unloaded
+# just after rendering), which load helide
 # and skip themselves if absent.
 target_link_libraries(${PROJECT_NAME} PRIVATE helium anari)
 find_package(Threads REQUIRED)
@@ -87,6 +89,7 @@ add_test(NAME unit_test::helide::PrimitiveSampler    COMMAND ${PROJECT_NAME} "[h
 add_test(NAME unit_test::helide::SphereRadius        COMMAND ${PROJECT_NAME} "[helide_sphere_radius]"      )
 add_test(NAME unit_test::helide::Tf1dOpacity         COMMAND ${PROJECT_NAME} "[helide_tf1d_opacity]"       )
 add_test(NAME unit_test::helide::TransformSampler    COMMAND ${PROJECT_NAME} "[helide_transform_sampler]"  )
+add_test(NAME unit_test::helide::Unload              COMMAND ${PROJECT_NAME} "[helide_unload]"             )
 add_test(NAME unit_test::helide::VolumeInterval      COMMAND ${PROJECT_NAME} "[helide_volume_interval]"    )
 add_test(NAME unit_test::helide::VolumeInstances     COMMAND ${PROJECT_NAME} "[helide_volume_instances]"   )
 add_test(NAME unit_test::helide::VolumeSamplingRate  COMMAND ${PROJECT_NAME} "[helide_volume_sampling_rate]")
