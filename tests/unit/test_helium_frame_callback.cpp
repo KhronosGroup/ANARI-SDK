@@ -683,8 +683,11 @@ SCENARIO(
       record->appWaiting.set();
       auto mapped =
           anari::map<anari::math::float4>(d, record->other, "channel.color");
-      p.set_value(mapped.data != nullptr);
+      const bool wasMapped = mapped.data != nullptr;
+      // Unmap before signalling: once signalled, the test releases the device
+      // and unloads helide, so this thread must be done with them.
       anari::unmap(d, record->other, "channel.color");
+      p.set_value(wasMapped);
     }).detach();
   }
 
