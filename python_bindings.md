@@ -46,6 +46,11 @@ Released wheels install with `pip install anari`. To release, set `version` in
 the `publish anari wheels` deployment. PyPI never accepts a version twice: a
 packaging-only respin is a post-release (`0.17.0.post1`, tag `v0.17.0-1`).
 
+The package pages on PyPI show `README.pypi.md` (the `anari` package) and each
+device's `README.pypi.md`, not the repository's `README.md`: GitHub-relative
+links don't resolve on PyPI, so keep links in these files absolute. A device's
+`README.pypi.md` is a short stub that links to its `README.md` on GitHub.
+
 The same tag publishes the device wheels (`helide`, `helide-gpu`) after the
 `publish device wheels` deployment is approved. Their `version`, in each
 device's `pyproject.toml`, also follows `ANARI_SDK_VERSION`: set it by hand.

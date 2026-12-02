@@ -3,10 +3,10 @@
 
 [project] # Project metadata
 name = "anari"
-version = "0.17.0.post1"
+version = "0.17.1"
 description = "Python bindings and device SDK for the Khronos ANARI rendering API"
 requires-python = ">=3.10"
-readme = "README.md"
+readme = "README.pypi.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = ["cffi", "numpy"]

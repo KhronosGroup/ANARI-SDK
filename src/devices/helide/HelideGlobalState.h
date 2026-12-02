@@ -9,6 +9,7 @@
 #include "helium/BaseGlobalDeviceState.h"
 #include "helium/TaskQueue.h"
 // embree
+#include <anari_embree/tasking.h>
 #include <embree4/rtcore.h>
 
 namespace helide {
@@ -17,6 +18,11 @@ struct Frame;
 
 struct HelideGlobalState : public helium::BaseGlobalDeviceState
 {
+  // Ahead of taskQueue, so destroyed after it: once the device has released
+  // its Embree device and the queue's thread, which runs TBB work, has ended,
+  // this waits for TBB's worker threads, so that none outlives the library.
+  anari_embree::TaskingLifetime tasking;
+
   int numThreads{1};
 
   struct ObjectUpdates
