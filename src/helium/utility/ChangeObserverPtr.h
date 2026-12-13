@@ -78,6 +78,10 @@ template <typename T>
 inline ChangeObserverPtr<T> &ChangeObserverPtr<T>::operator=(
     ChangeObserverPtr &&input)
 {
+  if (this == &input)
+    return *this;
+
+  removeObserver();
   ptr = input.ptr;
   observer = input.observer;
 

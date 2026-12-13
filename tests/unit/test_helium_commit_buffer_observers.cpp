@@ -12,6 +12,7 @@
 #include "helium/utility/ChangeObserverPtr.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -62,7 +63,62 @@ struct Observer : Traced
   ChangeObserverPtr<BaseObject> m_observed;
 };
 
+// Record each delivery before the commit buffer can coalesce finalizations.
+struct CallbackSource : Traced
+{
+  using Traced::Traced;
+  void notifyChangeObserver(BaseObject *observer) const override
+  {
+    m_trace.push_back(static_cast<Traced *>(observer)->m_name);
+  }
+};
+
 } // namespace
+
+TEST_CASE("observer handles own independent registrations",
+    "[helium_change_observer]")
+{
+  BaseGlobalDeviceState state{nullptr};
+  Trace trace;
+  CallbackSource a(ANARI_OBJECT, &state, trace, "a");
+  CallbackSource b(ANARI_OBJECT, &state, trace, "b");
+  Traced observer(ANARI_OBJECT, &state, trace, "observer");
+  Traced other(ANARI_OBJECT, &state, trace, "other");
+
+  auto deliveries = [&](CallbackSource &source) {
+    trace.clear();
+    source.notifyChangeObservers();
+    return trace;
+  };
+
+  SECTION("rebinding one alias leaves the other subscribed")
+  {
+    ChangeObserverPtr<> control(&other, &a);
+    {
+      ChangeObserverPtr<> first(&observer, &a), second(&observer, &a);
+      CHECK(deliveries(a) == Trace{"other", "observer", "observer"});
+      first = &b;
+      CHECK(deliveries(a) == Trace{"other", "observer"});
+      CHECK(deliveries(b) == Trace{"observer"});
+    }
+    CHECK(deliveries(a) == Trace{"other"});
+    CHECK(deliveries(b).empty());
+  }
+
+  SECTION("move assignment replaces the destination registration")
+  {
+    {
+      ChangeObserverPtr<> dst(&other, &a), src(&observer, &b);
+      dst = std::move(src);
+      CHECK(deliveries(a).empty());
+      CHECK(deliveries(b) == Trace{"observer"});
+      auto &alias = dst;
+      dst = std::move(alias);
+      CHECK(dst.get() == &b);
+    }
+    CHECK(deliveries(b).empty());
+  }
+}
 
 SCENARIO("a flush finalizes an observer chain of the object it finalized",
     "[helium_commit_buffer]")

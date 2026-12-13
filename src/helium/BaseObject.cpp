@@ -153,10 +153,10 @@ void BaseObject::addChangeObserver(BaseObject *obj)
 
 void BaseObject::removeChangeObserver(BaseObject *obj)
 {
-  m_changeObservers.erase(std::remove_if(m_changeObservers.begin(),
-                              m_changeObservers.end(),
-                              [&](BaseObject *o) -> bool { return o == obj; }),
-      m_changeObservers.end());
+  const auto it =
+      std::find(m_changeObservers.begin(), m_changeObservers.end(), obj);
+  if (it != m_changeObservers.end())
+    m_changeObservers.erase(it);
 }
 
 void BaseObject::notifyChangeObservers() const
