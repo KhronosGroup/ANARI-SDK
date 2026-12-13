@@ -122,10 +122,7 @@ struct Material : public Object
   bool m_colorAlphaIsOpacity{true};
 
  private:
-  // The samplers readGraphParameter() returned, observed. Only ever cleared
-  // as a whole: helium's removeChangeObserver() drops every registration of
-  // this material on a sampler, so removing one of two entries for the same
-  // sampler would stop the other's notifications.
+  // Observe the samplers returned by readGraphParameter().
   std::vector<helium::ChangeObserverPtr<Sampler>> m_graphSamplers;
   // What the pathtracer shades (ISPC Material::cppMaterial), replaced only
   // in finalize()

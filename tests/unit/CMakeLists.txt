@@ -73,6 +73,7 @@ add_test(NAME unit_test::helium::SRGB                COMMAND ${PROJECT_NAME} "[h
 add_test(NAME unit_test::helium::TaskQueue           COMMAND ${PROJECT_NAME} "[helium_TaskQueue]"          )
 add_test(NAME unit_test::helium::WrapIndex           COMMAND ${PROJECT_NAME} "[helium_wrap_index]"         )
 add_test(NAME unit_test::helium::CommitSnapshot      COMMAND ${PROJECT_NAME} "[helium_commit_snapshot]"    )
+add_test(NAME unit_test::helium::ChangeObserver      COMMAND ${PROJECT_NAME} "[helium_change_observer]"    )
 add_test(NAME unit_test::helium::ConcurrentUpdates   COMMAND ${PROJECT_NAME} "[helium_concurrent_updates]" )
 add_test(NAME unit_test::helium::FrameCallback       COMMAND ${PROJECT_NAME} "[helium_frame_callback]"     )
 add_test(NAME unit_test::helium::ObjectArray         COMMAND ${PROJECT_NAME} "[helium_object_array]"       )
